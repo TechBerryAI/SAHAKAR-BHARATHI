@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 
 from app.core.config import Settings, get_settings
 from app.core.deps import get_attendance_service, get_current_user, get_limiter
@@ -13,12 +13,13 @@ router = APIRouter(prefix="/attendance", tags=["attendance"])
 @router.post("", response_model=AttendanceRecord)
 def check_in(
     payload: CheckInCreate,
+    request: Request,
     user: User = Depends(get_current_user),
     service: AttendanceService = Depends(get_attendance_service),
     limiter: RateLimiter = Depends(get_limiter),
     settings: Settings = Depends(get_settings),
 ) -> AttendanceRecord:
-    return service.check_in(user, payload, limiter, settings)
+    return service.check_in(user, payload, limiter, settings, request.state.client_ip)
 
 
 @router.get("", response_model=AttendanceList)

@@ -279,7 +279,6 @@ def test_phase_2b_happy_path_as_runtime_role(runtime_client) -> None:
 
 
 def test_anon_and_authenticated_cannot_execute_prune(runtime_fresh_database: str) -> None:
-    command.upgrade(_alembic_config(runtime_fresh_database), "head")
     engine = create_engine(runtime_fresh_database)
     try:
         with engine.begin() as connection:
@@ -290,12 +289,16 @@ def test_anon_and_authenticated_cannot_execute_prune(runtime_fresh_database: str
                         f"THEN CREATE ROLE {role} NOLOGIN; END IF; END $$"
                     )
                 )
+            # Supabase grants EXECUTE on new functions to these roles. The grant has
+            # to exist before the migration creates the function, or the test would
+            # hide a missing REVOKE by revoking the privilege itself.
             connection.execute(
                 text(
-                    "REVOKE ALL ON FUNCTION public.prune_yatra_positions(integer, integer) "
-                    "FROM PUBLIC, anon, authenticated"
+                    "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
+                    "GRANT EXECUTE ON FUNCTIONS TO anon, authenticated"
                 )
             )
+        command.upgrade(_alembic_config(runtime_fresh_database), "head")
         for role in ("anon", "authenticated"):
             with engine.connect() as connection:
                 connection.execute(text(f"SET ROLE {role}"))

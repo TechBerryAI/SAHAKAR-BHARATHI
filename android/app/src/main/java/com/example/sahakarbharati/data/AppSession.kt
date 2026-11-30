@@ -22,6 +22,8 @@ class AppSession(
     private val securePrefs: SharedPreferences,
     private val localPrefs: SharedPreferences,
 ) : SessionStore, TrackerCredentialStore {
+    /** Stops foreground tracking. Wired by the application so sign-out and a 401 both reach it. */
+    var onCleared: (() -> Unit)? = null
     private val signedInState = mutableStateOf(!accessToken().isNullOrBlank())
     private val epochState = mutableStateOf(0)
     private val epochListeners = CopyOnWriteArrayList<(Int) -> Unit>()
@@ -156,6 +158,7 @@ class AppSession(
             .apply()
         signedInState.value = false
         advanceEpoch()
+        onCleared?.invoke()
     }
 
     override fun epoch(): Int = epochState.value

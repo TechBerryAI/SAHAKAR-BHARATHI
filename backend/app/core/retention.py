@@ -107,7 +107,9 @@ def main() -> None:
         if host in {"localhost", "127.0.0.1", "::1"}:
             logger.error("retention cleanup failed: local database on Render")
             raise SystemExit(1)
-    engine = create_engine(settings.sqlalchemy_url(), pool_pre_ping=True)
+    # Same TLS and transaction-pooler settings as the API. A bare engine prepares
+    # statements on the Supabase transaction pooler and the prune then rolls back.
+    engine = create_engine(settings.sqlalchemy_url(), **settings.engine_kwargs())
     logger.info("retention cleanup starting")
     try:
         with engine.begin() as connection:

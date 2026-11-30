@@ -89,6 +89,9 @@ export type AppCopy = {
   yatraArchived: string
   notAtCounter: string
   locationInaccurate: string
+  locationPermission: string
+  locationFixNotReady: string
+  locationUpdatesFailed: string
   locationStale: string
   counterLocationRequired: string
   activeTrackerExists: string
@@ -265,6 +268,9 @@ const HI: AppCopy = {
   yatraArchived: 'यह यात्रा संग्रहित है।',
   notAtCounter: 'आप इस काउंटर पर नहीं हैं।',
   locationInaccurate: 'आपका स्थान पर्याप्त सटीक नहीं है।',
+  locationPermission: 'उपस्थिति के लिए इस साइट को स्थान की अनुमति दें।',
+  locationFixNotReady: 'स्थान अभी तैयार नहीं है। खुले स्थान पर फिर कोशिश करें।',
+  locationUpdatesFailed: 'स्थान अपडेट शुरू नहीं हो सके।',
   locationStale: 'आपका स्थान पुराना हो चुका है।',
   counterLocationRequired: 'सक्रिय करने से पहले काउंटर का स्थान सेट करें।',
   activeTrackerExists: 'इस यात्रा पर पहले से एक सक्रिय ट्रैकर है। नया असाइन करने से पहले उसे रद्द करें।',
@@ -442,6 +448,9 @@ const EN: AppCopy = {
   yatraArchived: 'This Yatra is archived.',
   notAtCounter: 'You are not at this counter.',
   locationInaccurate: 'Your location is not accurate enough.',
+  locationPermission: 'Allow location for this site to mark attendance.',
+  locationFixNotReady: 'A location fix is not ready yet. Try again outdoors.',
+  locationUpdatesFailed: 'Location updates could not be started.',
   locationStale: 'Your location is out of date.',
   counterLocationRequired: 'Set the counter location before activating it.',
   activeTrackerExists: 'This Yatra already has an active tracker. Revoke it before assigning a new one.',

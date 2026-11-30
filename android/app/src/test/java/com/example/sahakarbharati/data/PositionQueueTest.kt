@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.time.Instant
 import java.util.UUID
 
 class PositionQueueTest {
@@ -63,7 +64,8 @@ class PositionQueueTest {
         latitude = 19.9,
         longitude = 73.7,
         accuracyM = 12.0,
-        capturedAt = "2026-11-20T05:00:00Z",
+        // Must be within PositionQueue's maxAgeSeconds (6h) or evict() drops the fix.
+        capturedAt = Instant.now().toString(),
         credentialFingerprint = "abcd1234abcd1234",
     )
 }

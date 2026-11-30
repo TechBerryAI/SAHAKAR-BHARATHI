@@ -5,7 +5,17 @@ import { Button, ErrorBanner, Field, Screen } from '../components/ui.tsx'
 import { useLanguage } from '../contexts/language.tsx'
 import { ApiError, apiErrorText, listMyYatraAttendance, scanYatraAttendance } from '../lib/api.ts'
 import { counterQrFromPayload } from '../lib/counterQr.ts'
+import type { AppCopy } from '../lib/copy.ts'
 import type { YatraFieldAttendance } from '../lib/yatra.ts'
+
+function locationMessage(err: unknown, copy: AppCopy): string | null {
+  if (err instanceof Error && err.message === 'geolocation-unavailable') return copy.locationFixNotReady
+  if (!err || typeof err !== 'object' || !('code' in err)) return null
+  const code = Number((err as GeolocationPositionError).code)
+  if (code === 1) return copy.locationPermission
+  if (code === 2 || code === 3) return copy.locationFixNotReady
+  return null
+}
 
 function readFix(): Promise<GeolocationPosition> {
   return new Promise((resolve, reject) => {
@@ -43,11 +53,12 @@ export function YatraAttendanceScreen() {
       })
       .catch((err: unknown) => {
         if (cancelled || (err instanceof ApiError && err.status === 401)) return
+        setError(apiErrorText(err, copy, 'Could not load your attendance.'))
       })
     return () => {
       cancelled = true
     }
-  }, [yatraId, record])
+  }, [yatraId, record, copy])
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -72,12 +83,10 @@ export function YatraAttendanceScreen() {
     } catch (err: unknown) {
       setRecord(null)
       if (err instanceof ApiError && err.status === 401) return
-      if (err && typeof err === 'object' && 'code' in err) {
-        const code = Number((err as GeolocationPositionError).code)
-        if (code === 1) {
-          setError(copy.locationInaccurate)
-          return
-        }
+      const location = locationMessage(err, copy)
+      if (location) {
+        setError(location)
+        return
       }
       setError(apiErrorText(err, copy, 'Attendance could not be recorded.'))
     } finally {

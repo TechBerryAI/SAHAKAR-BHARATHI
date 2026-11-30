@@ -113,6 +113,12 @@ def _simulate_supabase_defaults(engine: Engine) -> None:
         connection.execute(text("CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions"))
         connection.execute(text("GRANT USAGE ON SCHEMA public TO anon, authenticated"))
         connection.execute(text("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated"))
+        connection.execute(
+            text(
+                "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
+                "GRANT EXECUTE ON FUNCTIONS TO anon, authenticated"
+            )
+        )
 
 
 def _schema_diff(engine: Engine) -> list[object]:

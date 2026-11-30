@@ -29,7 +29,7 @@ from app.core.errors import (
 from app.core.rate_limit import RateLimiter, enforce_rate_limit
 from app.core.security import hash_token, issue_session_token
 from app.core.yatra_rules import MANAGE_ACCESS, OPERATE_ACCESS
-from app.db.session import constraint_name, is_unique_violation
+from app.db.session import constraint_name, is_foreign_key_violation, is_unique_violation
 from app.models.user import User
 from app.models.yatra import Yatra
 from app.models.yatra_field import YatraAttendance, YatraCounter, YatraLatestPosition, YatraPosition, YatraTracker
@@ -435,16 +435,20 @@ class YatraFieldService:
             client_position_id=payload.client_position_id,
         )
         self.db.add(position)
+        tracker_id = tracker.id
         try:
             self.db.flush()
         except IntegrityError as exc:
             self.db.rollback()
-            if not is_unique_violation(exc):
-                raise
-            raced = self.positions.by_client(tracker.id, payload.client_position_id)
-            if raced is None:
-                raise
-            return self._position(raced), False
+            if is_unique_violation(exc):
+                raced = self.positions.by_client(tracker_id, payload.client_position_id)
+                if raced is None:
+                    raise
+                return self._position(raced), False
+            fk_message = self._position_fk_message(exc, tracker_id, limiter, settings)
+            if fk_message is not None:
+                raise InvalidStateError(fk_message) from None
+            raise
         self._upsert_latest(position)
         self.db.commit()
         self.db.refresh(position)
@@ -473,6 +477,7 @@ class YatraFieldService:
             retry_after=settings.position_batch_rate_window_seconds,
         )
         received_at = datetime.now(UTC)
+        tracker_id = tracker.id
         results: list[PositionBatchItemResult] = []
         accepted_rows: list[YatraPosition] = []
         seen: set[UUID] = set()
@@ -526,16 +531,26 @@ class YatraFieldService:
                 self.db.flush()
             except IntegrityError as exc:
                 nested.rollback()
-                if not is_unique_violation(exc):
-                    raise
-                results.append(
-                    PositionBatchItemResult(
-                        client_position_id=item.client_position_id,
-                        status="duplicate",
-                        error=None,
+                if is_unique_violation(exc):
+                    results.append(
+                        PositionBatchItemResult(
+                            client_position_id=item.client_position_id,
+                            status="duplicate",
+                            error=None,
+                        )
                     )
-                )
-                continue
+                    continue
+                fk_message = self._position_fk_message(exc, tracker_id, limiter, settings)
+                if fk_message is not None:
+                    results.append(
+                        PositionBatchItemResult(
+                            client_position_id=item.client_position_id,
+                            status="rejected",
+                            error=fk_message,
+                        )
+                    )
+                    continue
+                raise
             nested.commit()
             accepted_rows.append(position)
             results.append(
@@ -900,6 +915,31 @@ class YatraFieldService:
         if payload.stop_id is not None and self.positions.stop_on_yatra(yatra_id, payload.stop_id) is None:
             return 400, "That stop is not on this Yatra."
         return None
+
+    def _position_fk_message(
+        self,
+        exc: IntegrityError,
+        tracker_id: UUID,
+        limiter: RateLimiter,
+        settings: Settings,
+    ) -> str | None:
+        """A stop or tracker removed between the check and the insert. Not a 500."""
+        if not is_foreign_key_violation(exc):
+            return None
+        self._count_invalid_position_id(tracker_id, limiter, settings)
+        if "stop" in constraint_name(exc):
+            return "That stop is not on this Yatra."
+        return "This Yatra is not accepting positions."
+
+    @staticmethod
+    def _count_invalid_position_id(tracker_id: UUID, limiter: RateLimiter, settings: Settings) -> None:
+        enforce_rate_limit(
+            limiter,
+            f"position-invalid:{tracker_id}",
+            settings.position_invalid_rate_limit,
+            settings.position_invalid_rate_window_seconds,
+            retry_after=settings.position_invalid_rate_window_seconds,
+        )
 
     @staticmethod
     def _count_invalid_position(tracker: YatraTracker, limiter: RateLimiter, settings: Settings) -> None:

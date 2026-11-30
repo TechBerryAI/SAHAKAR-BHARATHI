@@ -25,7 +25,7 @@ Phase 1 is complete in this repository. Phase 2A (districts, Rath Yatras, stops,
 | Backups / PITR | Documented in `docs/DATABASE.md` only. | Turn on Supabase daily backups and PITR, then run the restore drill and record the time it took. |
 | Monitoring | Documented in `docs/MONITORING.md` only. The API logs a request id, client IP, and a sanitized `CF-Ray`. It does not page anyone. | Connect the probes and alert destinations in that file. |
 | Textbee | Integrated behind `SmsGateway`. Credentials come from the environment. The API does not call Textbee from domain code. | Set `TEXTBEE_API_KEY` (and `TEXTBEE_DEVICE_ID` if not using the account default) on Render and confirm a handset. |
-| Web | Implemented. Bearer token in `localStorage` (`sahakar_access_token`). CSP, `nosniff`, frame denial, and HSTS are in `web/firebase.json`. API responses use `Cache-Control: no-store`. Logout and HTTP 401 clear the token. `localStorage` is not an HttpOnly cookie. | Deploy Hosting and repeat sign-in, logout, and a 401 against production. |
+| Web | Implemented. Bearer token in `localStorage` (`sahakar_access_token`). CSP, `nosniff`, frame denial, and HSTS are in `web/firebase.json`. `Permissions-Policy` allows camera and geolocation for this site so booth scan and counter attendance work. API responses use `Cache-Control: no-store`. Logout and HTTP 401 clear the token. `localStorage` is not an HttpOnly cookie. | Deploy Hosting and repeat sign-in, logout, a 401, a booth scan, and a counter check-in against production. |
 | Android | Implemented. Session in `EncryptedSharedPreferences`, excluded from backup and device transfer. Logout and HTTP 401 clear it. Release builds refuse a missing or non-HTTPS API URL. Application id is still `com.example.sahakarbharati`. | Run Android CI (`testDebugUnitTest`, release assemble). Play will reject `com.example.*` on a new listing; choose a real id before the first upload. |
 | Event check-in | Implemented (`places`, `attendance`) on the API, web, and Android. | Confirm a booth check-in on the deployed API. |
 | Phase 2A | Implemented in the repository: districts, Yatra lifecycle, stops, route label, protocol checklist, and document metadata. See `docs/PHASE_2A.md`. | Migrate through `20261121_0013` and re-run `runtime_role.sql` before sending Yatra traffic. Do not treat local document files as durable. |
@@ -51,7 +51,7 @@ Phase 1 is complete in this repository. Phase 2A (districts, Rath Yatras, stops,
 
 These items are not done by this repository:
 
-- [ ] Exposure check: `anon` cannot `SELECT` from app tables; `alembic current` is `20261120_0012`
+- [ ] Exposure check: `anon` cannot `SELECT` from app tables; `alembic current` is `20261121_0013`
 - [ ] `runtime_role.sql` applied; web and cron `DATABASE_URL` use `sahakar_api`; owner URL only in `MIGRATION_DATABASE_URL`
 - [ ] Supabase backups and PITR on; restore drill recorded
 - [ ] Render cron `sahakar-bharati-retention` created
@@ -76,7 +76,7 @@ The table records defects found on 2026-10-23 and what the repository did about 
 | F9 | P1 | Rate limiter was in-process only. | Fixed. Production config is PostgreSQL sliding window. Local default remains `memory` and production rejects it. |
 | F10, F11 | P1 | Production accepted bad environment, TLS, and CORS settings; chunked bodies were uncapped. | Fixed. |
 | F13 | P1 | No web or Android CI, unprotected deploy, no secret scan. | Workflows are in `.github/workflows`. They were not run for this documentation pass. |
-| F18 | P2 | `schema.sql` could insert a second `alembic_version` row. | Fixed. It refuses to run when a row exists. Head stamp is `20261120_0012`. |
+| F18 | P2 | `schema.sql` could insert a second `alembic_version` row. | Fixed. It refuses to run when a row exists. Head stamp is `20261121_0013`. |
 | F20 | P2 | `--forwarded-allow-ips='*'` trusted caller-supplied `X-Forwarded-For`. | Fixed. That flag is not in the start command. Production uses `CF-Connecting-IP`. |
 | F21 | P3 | Git history had no live credentials. Local `backend/.env` is gitignored. | Unchanged. Do not commit or archive that file. |
 

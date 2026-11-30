@@ -61,11 +61,23 @@ fun YatraAttendanceScreen(
     val viewModel: YatraAttendanceViewModel = sahakarViewModel()
     val outcome = viewModel.outcome
     var locationError by remember { mutableStateOf<String?>(null) }
+    var pendingQr by remember { mutableStateOf<String?>(null) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
-        if (grants.values.none { it }) {
+        val raw = pendingQr
+        pendingQr = null
+        if (!hasLocationPermission(context) && grants.values.none { it }) {
             locationError = "Location permission is required to mark attendance at a counter."
+            return@rememberLauncherForActivityResult
+        }
+        if (raw != null) {
+            requestFreshFix(context) { result ->
+                when (result) {
+                    is FreshFix.Ready -> viewModel.scan(yatraId, raw, result.fix)
+                    is FreshFix.Failed -> locationError = result.message
+                }
+            }
         }
     }
     LaunchedEffect(yatraId) {
@@ -102,12 +114,13 @@ fun YatraAttendanceScreen(
                         enabled = outcome !is AttendanceOutcome.Submitting,
                         onCode = { raw ->
                             locationError = null
+                            pendingQr = raw
                             ensureLocationPermission(context, permissionLauncher) {
-                                requestFreshFix(context) { fix ->
-                                    if (fix == null) {
-                                        locationError = "Location permission is required to mark attendance at a counter."
-                                    } else {
-                                        viewModel.scan(yatraId, raw, fix)
+                                pendingQr = null
+                                requestFreshFix(context) { result ->
+                                    when (result) {
+                                        is FreshFix.Ready -> viewModel.scan(yatraId, raw, result.fix)
+                                        is FreshFix.Failed -> locationError = result.message
                                     }
                                 }
                             }
@@ -133,9 +146,12 @@ fun YatraAttendanceScreen(
                         color = RathYatraColors.Navy,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    if (viewModel.mine.isEmpty()) {
+                    viewModel.listError?.let { message ->
+                        Text(uiKnown(message), color = RathYatraColors.Emergency)
+                    }
+                    if (viewModel.listError == null && viewModel.mine.isEmpty()) {
                         Text(uiKnown("No attendance recorded yet."), color = RathYatraColors.OnSurfaceVariant)
-                    } else {
+                    } else if (viewModel.mine.isNotEmpty()) {
                         viewModel.mine.forEach { row ->
                             Text(
                                 "${row.counterName} · ${row.checkedInAt}",
@@ -181,14 +197,29 @@ fun YatraTrackingScreen(
     var pasted by remember { mutableStateOf("") }
     var locationNote by remember { mutableStateOf<String?>(null) }
     var tracking by remember { mutableStateOf(false) }
+    var startAfterGrant by remember { mutableStateOf(false) }
+
+    fun beginTracking() {
+        startAfterGrant = false
+        if (!locationEnabled(context)) {
+            locationNote = "Location is turned off on this phone."
+            return
+        }
+        locationNote = null
+        YatraTrackingService.start(context, yatraId)
+        tracking = true
+        viewModel.refreshQueue()
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { grants ->
-        val fine = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
-        val coarse = grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (!fine && !coarse) {
+    ) {
+        if (!hasLocationPermission(context)) {
             locationNote = "Location permission is required to track this Yatra."
+            startAfterGrant = false
+            return@rememberLauncherForActivityResult
         }
+        if (startAfterGrant) beginTracking()
     }
     LaunchedEffect(Unit) {
         viewModel.refreshQueue()
@@ -276,15 +307,9 @@ fun YatraTrackingScreen(
                                     locationNote = "Paste the tracker code from the Yatra desk."
                                     return@SaffronButton
                                 }
+                                startAfterGrant = true
                                 ensureLocationPermission(context, permissionLauncher) {
-                                    if (!locationEnabled(context)) {
-                                        locationNote = "Location is turned off on this phone."
-                                        return@ensureLocationPermission
-                                    }
-                                    locationNote = null
-                                    YatraTrackingService.start(context, yatraId)
-                                    tracking = true
-                                    viewModel.refreshQueue()
+                                    beginTracking()
                                 }
                             },
                         )
@@ -332,36 +357,62 @@ private fun ensureLocationPermission(
     onGranted()
 }
 
-private fun requestFreshFix(context: Context, onResult: (AttendanceFix?) -> Unit) {
+private sealed class FreshFix {
+    data class Ready(val fix: AttendanceFix) : FreshFix()
+    data class Failed(val message: String) : FreshFix()
+}
+
+private fun hasLocationPermission(context: Context): Boolean {
     val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
     val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
-    if (fine != PackageManager.PERMISSION_GRANTED && coarse != PackageManager.PERMISSION_GRANTED) {
-        onResult(null)
+    return fine == PackageManager.PERMISSION_GRANTED || coarse == PackageManager.PERMISSION_GRANTED
+}
+
+private fun requestFreshFix(context: Context, onResult: (FreshFix) -> Unit) {
+    val main = ContextCompat.getMainExecutor(context)
+    fun deliver(result: FreshFix) {
+        main.execute { onResult(result) }
+    }
+    if (!hasLocationPermission(context)) {
+        deliver(FreshFix.Failed("Location permission is required to mark attendance at a counter."))
         return
     }
     val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-    val executor = Executors.newSingleThreadExecutor()
-    val signal = CancellationSignal()
-    LocationManagerCompat.getCurrentLocation(
-        manager,
-        LocationManager.GPS_PROVIDER,
-        signal,
-        executor,
-    ) { location ->
-        if (location == null || isMockLocation(location)) {
-            onResult(null)
-        } else {
-            onResult(
-                AttendanceFix(
-                    latitude = location.latitude,
-                    longitude = location.longitude,
-                    accuracyM = location.accuracy.toDouble(),
-                    capturedAt = Instant.ofEpochMilli(location.time).toString(),
-                ),
-            )
-        }
-        executor.shutdown()
+    val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).filter { provider ->
+        runCatching { manager.isProviderEnabled(provider) }.getOrDefault(false)
     }
+    if (providers.isEmpty()) {
+        deliver(FreshFix.Failed("Location is turned off on this phone."))
+        return
+    }
+    fun ask(index: Int) {
+        val executor = Executors.newSingleThreadExecutor()
+        LocationManagerCompat.getCurrentLocation(
+            manager,
+            providers[index],
+            CancellationSignal(),
+            executor,
+        ) { location ->
+            executor.shutdown()
+            when {
+                location != null && !isMockLocation(location) -> deliver(
+                    FreshFix.Ready(
+                        AttendanceFix(
+                            latitude = location.latitude,
+                            longitude = location.longitude,
+                            accuracyM = location.accuracy.toDouble(),
+                            capturedAt = Instant.ofEpochMilli(location.time).toString(),
+                        ),
+                    ),
+                )
+                index + 1 < providers.size -> ask(index + 1)
+                location != null && isMockLocation(location) ->
+                    deliver(FreshFix.Failed("A mock location is not sent."))
+                else -> deliver(FreshFix.Failed("A location fix is not ready yet. Try again outdoors."))
+            }
+        }
+    }
+    ask(0)
 }
 
 private fun isMockLocation(location: Location): Boolean {

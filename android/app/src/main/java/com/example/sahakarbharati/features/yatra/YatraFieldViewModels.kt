@@ -29,6 +29,8 @@ class YatraAttendanceViewModel(
         private set
     var mineHasMore by mutableStateOf(false)
         private set
+    var listError by mutableStateOf<String?>(null)
+        private set
     private var mineOffset = 0
 
     fun scan(yatraId: String, raw: String, fix: AttendanceFix) {
@@ -50,11 +52,12 @@ class YatraAttendanceViewModel(
         viewModelScope.launch {
             repository.listMyAttendance(yatraId, 0).fold(
                 onSuccess = { page ->
+                    listError = null
                     mine = page.items
                     mineOffset = page.items.size
                     mineHasMore = page.hasMore
                 },
-                onFailure = { },
+                onFailure = { listError = "Could not load attendance." },
             )
         }
     }
@@ -63,12 +66,13 @@ class YatraAttendanceViewModel(
         viewModelScope.launch {
             repository.listMyAttendance(yatraId, mineOffset).fold(
                 onSuccess = { page ->
+                    listError = null
                     val seen = mine.map { it.id }.toSet()
                     mine = mine + page.items.filter { it.id !in seen }
                     mineOffset += page.items.size
                     mineHasMore = page.hasMore
                 },
-                onFailure = { },
+                onFailure = { listError = "Could not load attendance." },
             )
         }
     }

@@ -106,19 +106,40 @@ class YatraTrackingService : Service(), LocationListenerCompat {
     }
 
     private fun startLocationUpdates() {
-        val manager = getSystemService(LocationManager::class.java) ?: return
+        val manager = getSystemService(LocationManager::class.java)
+        if (manager == null) {
+            lastError = "Location updates could not be started."
+            updateNotification()
+            return
+        }
         val request = LocationRequestCompat.Builder(intervalMs)
             .setQuality(LocationRequestCompat.QUALITY_HIGH_ACCURACY)
             .setMinUpdateIntervalMillis(intervalMs)
             .build()
-        runCatching {
-            LocationManagerCompat.requestLocationUpdates(
-                manager,
-                LocationManager.GPS_PROVIDER,
-                request,
-                ContextCompat.getMainExecutor(this),
-                this,
-            )
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).filter { provider ->
+            runCatching { manager.isProviderEnabled(provider) }.getOrDefault(false)
+        }
+        if (providers.isEmpty()) {
+            lastError = "Location is turned off on this phone."
+            updateNotification()
+            return
+        }
+        // GPS first. Network is only used when GPS is off or the request fails,
+        // so a working GPS radio is not recorded twice.
+        val started = providers.any { provider ->
+            runCatching {
+                LocationManagerCompat.requestLocationUpdates(
+                    manager,
+                    provider,
+                    request,
+                    ContextCompat.getMainExecutor(this),
+                    this,
+                )
+            }.isSuccess
+        }
+        if (!started) {
+            lastError = "Location updates could not be started."
+            updateNotification()
         }
     }
 
@@ -226,12 +247,23 @@ class YatraTrackingService : Service(), LocationListenerCompat {
         )
     }
 
-    private fun stopSelfSafe() {
+    override fun onDestroy() {
+        removeLocationUpdates()
+        flushJob?.cancel()
+        super.onDestroy()
+    }
+
+    private fun removeLocationUpdates() {
         runCatching {
             val manager = getSystemService(LocationManager::class.java)
             if (manager != null) LocationManagerCompat.removeUpdates(manager, this)
         }
-        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
+    private fun stopSelfSafe() {
+        removeLocationUpdates()
+        // Sign-out can ask a service that never reached the foreground to stop.
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
     }
 
@@ -251,7 +283,9 @@ class YatraTrackingService : Service(), LocationListenerCompat {
         }
 
         fun stop(context: Context) {
-            context.startService(Intent(context, YatraTrackingService::class.java).setAction(ACTION_STOP))
+            runCatching {
+                context.startService(Intent(context, YatraTrackingService::class.java).setAction(ACTION_STOP))
+            }
         }
     }
 }

@@ -219,6 +219,27 @@ def test_failed_codes_are_rate_limited(client: TestClient) -> None:
     assert blocked.status_code == 429
 
 
+def test_failed_booth_codes_are_limited_per_network(client: TestClient, monkeypatch) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "attendance_code_ip_rate_limit", 2)
+    monkeypatch.setattr(settings, "attendance_code_rate_limit", 100)
+    _created, participant = register_and_login(client)
+    headers = _headers(participant["access_token"])
+    for _ in range(2):
+        response = client.post(
+            "/api/v1/attendance",
+            headers=headers,
+            json={"code": "222222", "source": "code"},
+        )
+        assert response.status_code == 404
+    blocked = client.post(
+        "/api/v1/attendance",
+        headers=headers,
+        json={"code": "222222", "source": "code"},
+    )
+    assert blocked.status_code == 429
+
+
 def test_booth_directory_is_staff_only_and_lists_active_codes(
     client: TestClient, engine: Engine
 ) -> None:
@@ -448,6 +469,7 @@ def test_check_in_unique_race_returns_the_existing_visit(client: TestClient, eng
             CheckInCreate(code=code, source="code"),
             SlidingWindowLimiter(),
             get_settings(),
+            "203.0.113.10",
         )
     finally:
         db.close()
@@ -489,6 +511,7 @@ def test_check_in_reraises_when_the_raced_visit_is_gone(client: TestClient, engi
                 CheckInCreate(code=place.json()["code"], source="code"),
                 SlidingWindowLimiter(),
                 get_settings(),
+                "203.0.113.10",
             )
             raise AssertionError("expected the unique violation to propagate")
         except IntegrityError:

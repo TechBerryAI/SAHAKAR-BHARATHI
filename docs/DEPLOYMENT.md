@@ -86,11 +86,12 @@ Not needed and must not be set: Supabase anon key, service-role key, JWT secret.
 ### Roll back
 
 - Render dashboard → service → **Events / Deploys** → "Rollback" to the previous deploy.
-- Current Alembic head is `20261120_0012`. Do **not** run `alembic downgrade`.
+- Current Alembic head is `20261121_0013`. Do **not** run `alembic downgrade`.
   0005's downgrade is a no-op; 0008's downgrade drops `places` and `attendance`;
   0009's downgrade drops `hit_times` and the limiter will fail. 0010 and 0011 drop
   the Yatra, district, and protocol tables. 0012 drops counters, attendance,
-  trackers, and positions. For a bad data
+  trackers, and positions. 0013 drops the field foreign keys, geofence columns,
+  and `prune_yatra_positions`. For a bad data
   change, restore to a scratch project and repair forward.
 - Client IP throttles use `CF-Connecting-IP` (see below). The start command
   does not enable Uvicorn's `--forwarded-allow-ips`.
@@ -168,7 +169,8 @@ What to watch, and what is not configured, is in `docs/MONITORING.md`.
 - Headers (`web/firebase.json`): `no-cache` on everything (so `index.html`,
   `sw.js` and deep links revalidate after a deploy), `immutable` on hashed
   `/assets/**`, plus `X-Frame-Options`, `nosniff`, `Referrer-Policy`,
-  `Permissions-Policy`, HSTS. A Content-Security-Policy `<meta>` is injected at build.
+  `Permissions-Policy` (`camera=(self)` and `geolocation=(self)`; microphone and payment stay denied),
+  HSTS. A Content-Security-Policy `<meta>` is injected at build.
 - Service worker: precaches the app shell only; API traffic is never cached. New
   deploys activate on the next load (`autoUpdate`); old precaches are cleaned up.
 - Manual deploy (owner, if CI is unavailable):

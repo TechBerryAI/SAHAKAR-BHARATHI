@@ -95,6 +95,14 @@ class RequestTooLargeError(HTTPException):
         super().__init__(status_code=413, detail="Request too large.")
 
 
+def _body_limit(scope: Scope) -> int:
+    settings = get_settings()
+    path = scope.get("path", "")
+    if scope.get("method") == "POST" and _DOCUMENT_UPLOAD.fullmatch(path):
+        return settings.document_max_bytes
+    return settings.max_request_bytes
+
+
 class RequestSizeLimitMiddleware:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -103,12 +111,7 @@ class RequestSizeLimitMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        settings = get_settings()
-        path = scope.get("path", "")
-        if scope.get("method") == "POST" and _DOCUMENT_UPLOAD.fullmatch(path):
-            limit = settings.document_max_bytes
-        else:
-            limit = settings.max_request_bytes
+        limit = _body_limit(scope)
         headers = {key.decode("latin-1").lower(): value.decode("latin-1") for key, value in scope.get("headers", [])}
         content_length = headers.get("content-length")
         if content_length is not None:
@@ -164,13 +167,22 @@ class NonFiniteJsonMiddleware:
         if "application/json" not in content_type:
             await self.app(scope, receive, send)
             return
+        # The size-limit middleware is outside this one. This cap still stops a
+        # chunked JSON body if the order is ever reversed.
+        limit = _body_limit(scope)
+        received = 0
         chunks: list[bytes] = []
         while True:
             message = await receive()
             if message["type"] != "http.request":
                 await self.app(scope, receive, send)
                 return
-            chunks.append(message.get("body", b""))
+            chunk = message.get("body", b"")
+            received += len(chunk)
+            if received > limit:
+                await JSONResponse({"detail": "Request too large."}, status_code=413)(scope, receive, send)
+                return
+            chunks.append(chunk)
             if not message.get("more_body", False):
                 break
         body = b"".join(chunks)
@@ -380,8 +392,10 @@ def create_app() -> FastAPI:
         redoc_url="/redoc" if docs_enabled else None,
         openapi_url="/openapi.json" if docs_enabled else None,
     )
-    application.add_middleware(RequestSizeLimitMiddleware)
+    # Starlette runs the last added middleware first. The size limit has to see
+    # the raw body before the JSON reader buffers it.
     application.add_middleware(NonFiniteJsonMiddleware)
+    application.add_middleware(RequestSizeLimitMiddleware)
     application.add_middleware(SafeErrorMiddleware)
     application.add_middleware(ApiResponseHeadersMiddleware)
     if settings.cors_origin_list:

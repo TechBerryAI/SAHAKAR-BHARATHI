@@ -20,6 +20,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class YatraFieldViewModelTest {
@@ -75,7 +76,16 @@ class YatraFieldViewModelTest {
         val credentials = MemoryTrackerCredentialStore()
         credentials.saveTrackerToken("tracker-secret")
         val queue = PositionQueue()
-        val fix = QueuedFix("yatra-1", "11111111-1111-1111-1111-111111111111", 19.0, 73.0, 8.0, "2026-11-20T05:00:00Z", "abcd1234abcd1234")
+        val fingerprint = com.example.sahakarbharati.data.trackerFingerprint("tracker-secret")
+        val fix = QueuedFix(
+            "yatra-1",
+            "11111111-1111-1111-1111-111111111111",
+            19.0,
+            73.0,
+            8.0,
+            Instant.now().toString(),
+            fingerprint,
+        )
         queue.enqueue(fix)
         val viewModel = YatraTrackingViewModel(
             ScriptedFieldRepository(position = { PositionSubmit.Http(401, "Session is invalid or expired.") }),
@@ -94,7 +104,16 @@ class YatraFieldViewModelTest {
         val credentials = MemoryTrackerCredentialStore()
         credentials.saveTrackerToken("tracker-secret")
         val queue = PositionQueue()
-        val fix = QueuedFix("yatra-1", "22222222-2222-2222-2222-222222222222", 19.0, 73.0, 8.0, "2026-11-20T05:00:00Z", "abcd1234abcd1234")
+        val fingerprint = com.example.sahakarbharati.data.trackerFingerprint("tracker-secret")
+        val fix = QueuedFix(
+            "yatra-1",
+            "22222222-2222-2222-2222-222222222222",
+            19.0,
+            73.0,
+            8.0,
+            Instant.now().toString(),
+            fingerprint,
+        )
         queue.enqueue(fix)
         var posts = 0
         val viewModel = YatraTrackingViewModel(

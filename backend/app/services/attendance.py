@@ -37,13 +37,14 @@ class AttendanceService:
         payload: CheckInCreate,
         limiter: RateLimiter,
         settings: Settings,
+        client_ip: str,
     ) -> AttendanceRecord:
         place = self.places.get_by_code(payload.code)
         if place is None:
-            self._count_failure(user, limiter, settings)
+            self._count_failure(user, client_ip, limiter, settings)
             raise UnknownPlaceError()
         if not place.active:
-            self._count_failure(user, limiter, settings)
+            self._count_failure(user, client_ip, limiter, settings)
             raise InactivePlaceError()
 
         today = datetime.now(_IST).date()
@@ -132,7 +133,15 @@ class AttendanceService:
         )
 
     @staticmethod
-    def _count_failure(user: User, limiter: RateLimiter, settings: Settings) -> None:
+    def _count_failure(user: User, client_ip: str, limiter: RateLimiter, settings: Settings) -> None:
+        # The network bucket is counted first so many accounts cannot share one sweep.
+        enforce_rate_limit(
+            limiter,
+            f"attendance-code-ip:{client_ip}",
+            settings.attendance_code_ip_rate_limit,
+            settings.attendance_code_rate_window_seconds,
+            retry_after=settings.attendance_code_rate_window_seconds,
+        )
         enforce_rate_limit(
             limiter,
             f"attendance-code:{user.id}",

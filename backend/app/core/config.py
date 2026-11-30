@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     login_rate_window_seconds: int = 15 * 60
     attendance_code_rate_limit: int = 10
     attendance_code_rate_window_seconds: int = 10 * 60
+    # Wrong booth codes from one network, across accounts. Success does not count.
+    attendance_code_ip_rate_limit: int = 30
     # Failed Yatra counter scans, per signed-in user. Success does not count.
     counter_scan_rate_limit: int = 10
     counter_scan_rate_window_seconds: int = 10 * 60
@@ -286,6 +288,7 @@ class Settings(BaseSettings):
             ("LOGIN_IP_RATE_LIMIT", self.login_ip_rate_limit),
             ("LOGIN_RATE_WINDOW_SECONDS", self.login_rate_window_seconds),
             ("ATTENDANCE_CODE_RATE_LIMIT", self.attendance_code_rate_limit),
+            ("ATTENDANCE_CODE_IP_RATE_LIMIT", self.attendance_code_ip_rate_limit),
             ("ATTENDANCE_CODE_RATE_WINDOW_SECONDS", self.attendance_code_rate_window_seconds),
             ("COUNTER_SCAN_RATE_LIMIT", self.counter_scan_rate_limit),
             ("COUNTER_SCAN_RATE_WINDOW_SECONDS", self.counter_scan_rate_window_seconds),

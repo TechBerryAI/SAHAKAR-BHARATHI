@@ -67,7 +67,7 @@ proves 0005 removes it.
    role password outside the file, and point Render `DATABASE_URL` at `sahakar_api`.
 
 Alternative when Alembic cannot reach the database: run `infra/supabase/schema.sql`
-once in the SQL Editor on the **empty** database. It stamps `20261120_0012`, so
+once in the SQL Editor on the **empty** database. It stamps `20261121_0013`, so
 later releases use `alembic upgrade head` as normal.
 
 ## Existing database (every release)
@@ -84,14 +84,15 @@ MIGRATION_DATABASE_URL='<owner connection string, sslmode=require>' alembic upgr
    `alembic stamp <matching revision>` (for the pre-0005 snapshot that is
    `20261022_0004`) and `alembic upgrade head`.
 3. Run migrations **before** deploying code that needs them. Head is
-   `20261120_0012`. Login, `/me`, and admin read `users.role` (0007). Check-in
+   `20261121_0013`. Login, `/me`, and admin read `users.role` (0007). Check-in
    reads `places` and `attendance` (0008). The rate limiter reads
    `rate_limit_buckets.hit_times` (0009). Rath Yatra, district, and protocol
    routes read `20261117_0010` and `20261117_0011`. Counters, QR attendance, and
-   GPS read `20261120_0012`. A database still at 0009
+   GPS read `20261120_0012`. Geofence columns, field foreign keys, and
+   `prune_yatra_positions` read `20261121_0013`. A database still at 0009
    will fail those reads after this code is deployed. 0005 (RLS), 0006 (rate-limit table),
-   0007, 0008, 0009, 0010, 0011, and 0012 are additive and must be present on production. Do not edit
-   migrations that have already been applied. Re-run `runtime_role.sql` after 0012.
+   0007, 0008, 0009, 0010, 0011, 0012, and 0013 are additive and must be present on production. Do not edit
+   migrations that have already been applied. Re-run `runtime_role.sql` after 0013.
 4. Never run `alembic downgrade`, `alembic stamp` with a guessed revision, or any
    reset against production. 0005's downgrade is intentionally a no-op.
 
@@ -177,7 +178,7 @@ Do this on a scratch project every quarter, and again before the first productio
 
 1. Note the Supabase backup or PITR time you intend to restore. If the plan has neither, use a `pg_dump` taken that day.
 2. Restore into a new project or scratch database. Do not restore over production.
-3. `MIGRATION_DATABASE_URL=… alembic current` prints `20261120_0012`.
+3. `MIGRATION_DATABASE_URL=… alembic current` prints `20261121_0013`.
 4. Confirm RLS is on for every application table and `anon` cannot `SELECT` from `users`.
 5. Re-run `runtime_role.sql` if that role is used, then sign in once against the scratch API and confirm a revoked session stays revoked.
 6. Discard the scratch project. Record the date and who ran the drill.

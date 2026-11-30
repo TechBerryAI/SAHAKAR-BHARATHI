@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
@@ -106,3 +107,31 @@ def test_retention_command_does_not_log_the_database_url(monkeypatch, caplog) ->
             raise AssertionError("missing database URL must stop the command")
     assert "postgresql" not in caplog.text
     assert "postgres://" not in caplog.text.lower()
+
+
+def test_retention_cron_uses_tls_and_disables_prepared_statements(monkeypatch) -> None:
+    from app.core.retention import main
+
+    seen: dict[str, object] = {}
+
+    def fake_create_engine(url: str, **kwargs: object) -> object:
+        seen["kwargs"] = kwargs
+        raise RuntimeError("stop-after-capture")
+
+    monkeypatch.setattr("sqlalchemy.create_engine", fake_create_engine)
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql://sahakar_api:secret@aws-0-ap-south-1.pooler.supabase.com:6543/postgres",
+    )
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(RuntimeError, match="stop-after-capture"):
+            main()
+    finally:
+        get_settings.cache_clear()
+    kwargs = seen["kwargs"]
+    assert isinstance(kwargs, dict)
+    connect_args = kwargs["connect_args"]
+    assert connect_args["prepare_threshold"] == 0
+    assert connect_args["sslmode"] == "require"
+    assert kwargs["pool_pre_ping"] is True
